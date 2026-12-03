@@ -61,3 +61,4 @@ def load_funnel_inputs() -> Dict[str, int]:
     """Load funnel_inputs.json strictly from data/."""
     with open(_require_file("funnel_inputs.json"), "r", encoding="utf-8") as f:
         return json.load(f)
+

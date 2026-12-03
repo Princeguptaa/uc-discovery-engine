@@ -93,3 +93,4 @@ def strip_invalid_citations(text: str, allowed_ids: Iterable[str]) -> str:
     cleaned = re.sub(r" +", " ", cleaned)
     cleaned = re.sub(r" \.", ".", cleaned)
     return cleaned.strip()
+

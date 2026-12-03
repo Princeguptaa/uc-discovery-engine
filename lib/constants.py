@@ -121,3 +121,4 @@ ALTERNATIVES = ["Local provider", "Neighbour or family", "Other app", "None"]
 NEED_TYPES = ["Recurring and planned", "Episodic and reactive", "Unclear"]
 
 AI_GATE_MIN_AGREEMENT = 0.75
+

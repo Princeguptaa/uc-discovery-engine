@@ -76,3 +76,4 @@ def test_no_confidence_shown_in_app_or_views():
     for path in ui_files:
         content = path.read_text(encoding="utf-8").lower()
         assert "confidence" not in content, f"'confidence' found in UI file {path}"
+

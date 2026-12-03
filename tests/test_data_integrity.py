@@ -73,3 +73,4 @@ def test_golden_holdout_and_prompt_comparison_shapes():
         5: 20,
     }
     assert len(prompt_comp) == 7
+
