@@ -1,0 +1,67 @@
+[
+  {
+    "prompt": "A",
+    "model": "gemini-3.1-flash-lite",
+    "set": "golden",
+    "n": 30,
+    "category": 93.3,
+    "repeat": 80.0,
+    "reason": 50.0
+  },
+  {
+    "prompt": "A",
+    "model": "gemini-3.5-flash-lite",
+    "set": "golden",
+    "n": 30,
+    "category": 93.3,
+    "repeat": 70.0,
+    "reason": 43.3
+  },
+  {
+    "prompt": "B",
+    "model": "gemini-3.1-flash-lite",
+    "set": "golden",
+    "n": 30,
+    "category": 93.3,
+    "repeat": 80.0,
+    "reason": 30.0
+  },
+  {
+    "prompt": "B",
+    "model": "gemini-3.5-flash-lite",
+    "set": "golden",
+    "n": 30,
+    "category": 93.3,
+    "repeat": 76.7,
+    "reason": 43.3
+  },
+  {
+    "prompt": "C",
+    "model": "gemini-3.1-flash-lite",
+    "set": "golden",
+    "n": 30,
+    "category": 93.3,
+    "repeat": 80.0,
+    "reason": 50.0
+  },
+  {
+    "prompt": "A",
+    "model": "gemini-3.1-flash-lite",
+    "set": "holdout_v1",
+    "n": 100,
+    "category": 93.0,
+    "repeat": 50.0,
+    "reason": 58.0
+  },
+  {
+    "prompt": "C",
+    "model": "gemini-3.1-flash-lite",
+    "set": "holdout_v2",
+    "n": 100,
+    "category": 92.0,
+    "repeat": 85.0,
+    "reason": 69.0,
+    "macro_f1": 0.589,
+    "keyword_macro_f1": 0.469
+  }
+]
