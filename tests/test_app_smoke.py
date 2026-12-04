@@ -91,3 +91,26 @@ def test_method_and_quality_smoke():
     assert "api drops" in captions.lower()
 
 
+def test_tryit_and_ask_fallback_smoke():
+    at = AppTest.from_file(APP_PATH, default_timeout=30)
+    at.run()
+
+    # Try It page
+    at.sidebar.radio[0].set_value("Try It").run()
+    assert not at.exception
+    warnings = "\n".join(w.value for w in at.warning)
+    assert "do not enter personal or account details" in warnings.lower()
+    assert len(at.text_area) == 1
+    assert at.text_area[0].max_chars == 500
+
+    # Ask the Data page
+    at.sidebar.radio[0].set_value("Ask the Data").run()
+    assert not at.exception
+    assert len(at.text_input) == 1
+    # Click first suggested question button
+    at.button[0].click().run()
+    assert not at.exception
+    assert len(at.markdown) > 0
+
+
+

@@ -378,3 +378,132 @@ def paginate_evidence(
         "end_row": end_zero,
     }
 
+
+def _dict_counts(series: pd.Series) -> Dict[str, int]:
+    vc = series[series.astype(str) != ""].astype(str).value_counts()
+    return {str(k): int(v) for k, v in vc.items()}
+
+
+def _nested_crosstab_dict(df: pd.DataFrame, outer_col: str, inner_col: str) -> Dict[str, Dict[str, int]]:
+    out: Dict[str, Dict[str, int]] = {}
+    grouped = df.groupby([outer_col, inner_col]).size()
+    for (outer_val, inner_val), cnt in grouped.items():
+        o_key = str(outer_val)
+        out.setdefault(o_key, {})[str(inner_val)] = int(cnt)
+    return out
+
+
+def build_ask_stats(reviews_df: pd.DataFrame) -> Dict[str, Any]:
+    """Build the code-computed STATS block for Ask the Data from urbanco_labelled.csv."""
+    relevant_df = get_relevant_df(reviews_df)
+    explicit_df = relevant_df[
+        relevant_df["repeat_signal"].isin(EXPLICIT_REPEAT_SIGNALS)
+    ]
+
+    return {
+        "total_sampled": int(len(reviews_df)),
+        "labelled_rows": int((reviews_df["category"].astype(str) != "").sum()),
+        "unlabelled_dropped": int((reviews_df["category"].astype(str) == "").sum()),
+        "relevant_total": int(len(relevant_df)),
+        "explicit_repeat_total": int(len(explicit_df)),
+        "redo_or_warranty_true": int((relevant_df["redo_or_warranty"].astype(str) == "True").sum()),
+        "repeat_signal_counts": _dict_counts(relevant_df["repeat_signal"]),
+        "category_counts": _dict_counts(relevant_df["category"]),
+        "star_counts_sample": _dict_counts(reviews_df["star"].astype(str)),
+        "star_counts_relevant": _dict_counts(relevant_df["star"].astype(str)),
+        "main_reason_counts": _dict_counts(relevant_df["main_reason"]),
+        "service_outcome_counts": _dict_counts(relevant_df["service_outcome"]),
+        "issue_type_counts": _dict_counts(relevant_df["issue_type"]),
+        "alternative_counts": _dict_counts(relevant_df["alternative"]),
+        "need_type_counts": _dict_counts(relevant_df["need_type"]),
+        "repeat_by_category": _nested_crosstab_dict(relevant_df, "category", "repeat_signal"),
+        "repeat_by_star": _nested_crosstab_dict(
+            relevant_df.assign(star_str=relevant_df["star"].astype(str)),
+            "star_str",
+            "repeat_signal",
+        ),
+        "need_type_by_category": _nested_crosstab_dict(relevant_df, "category", "need_type"),
+        "small_sample_threshold": SMALL_SAMPLE_THRESHOLD,
+        "scope_note": (
+            "Public Play Store reviews only (not all Urban Company customers, and not "
+            "the 90-day repeat-booking metric). Mark any group with n < 30 as small sample."
+        ),
+    }
+
+
+_ASK_STOPWORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "what", "which", "when",
+    "where", "why", "how", "are", "was", "were", "have", "has", "had", "not", "but",
+    "you", "your", "they", "their", "about", "into", "over", "most", "more", "some",
+    "many", "urban", "company", "customers", "customer", "reviews", "review",
+}
+
+
+def select_relevant_examples(
+    reviews_df: pd.DataFrame, question: str, limit: int = 150
+) -> List[Dict[str, Any]]:
+    """
+    Select up to `limit` (<= 150) relevant reviews ranked by keyword overlap with `question`.
+    Each item carries its verified evidence_id (Uxxxxx) and omits confidence.
+    """
+    cap = min(150, max(1, int(limit)))
+    relevant_df = get_relevant_df(reviews_df)
+    relevant_df = relevant_df[relevant_df["category"].astype(str) != ""].copy()
+
+    raw_tokens = re.findall(r"[a-z0-9]{2,}", str(question or "").lower())
+    keywords = list(dict.fromkeys(t for t in raw_tokens if t not in _ASK_STOPWORDS))
+
+    if keywords:
+        searchable = (
+            relevant_df["text"].astype(str)
+            + " "
+            + relevant_df["category"].astype(str)
+            + " "
+            + relevant_df["repeat_signal"].astype(str)
+            + " "
+            + relevant_df["main_reason"].astype(str)
+            + " "
+            + relevant_df["issue_type"].astype(str)
+            + " "
+            + relevant_df["alternative"].astype(str)
+            + " "
+            + relevant_df["need_type"].astype(str)
+            + " "
+            + relevant_df["evidence"].astype(str)
+        ).str.lower()
+
+        score = pd.Series(0, index=relevant_df.index, dtype="int64")
+        for kw in keywords:
+            score += searchable.str.contains(re.escape(kw), regex=True, na=False).astype("int64")
+        relevant_df["_score"] = score
+    else:
+        relevant_df["_score"] = 0
+
+    relevant_df["_explicit"] = (
+        relevant_df["repeat_signal"].isin(EXPLICIT_REPEAT_SIGNALS).astype("int64")
+    )
+    relevant_df = relevant_df.sort_values(
+        ["_score", "_explicit", "evidence_id"],
+        ascending=[False, False, True],
+    ).head(cap)
+
+    examples: List[Dict[str, Any]] = []
+    for _, row in relevant_df.iterrows():
+        examples.append(
+            {
+                "evidence_id": str(row["evidence_id"]),
+                "star": int(row["star"]) if pd.notna(row["star"]) else None,
+                "category": str(row["category"]),
+                "repeat_signal": str(row["repeat_signal"]),
+                "main_reason": str(row["main_reason"]),
+                "service_outcome": str(row["service_outcome"]),
+                "issue_type": str(row["issue_type"]),
+                "alternative": str(row["alternative"]),
+                "need_type": str(row["need_type"]),
+                "redo_or_warranty": str(row["redo_or_warranty"]),
+                "evidence": str(row["evidence"]),
+                "text": str(row["text"])[:300],
+            }
+        )
+    return examples
+
