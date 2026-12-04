@@ -73,3 +73,21 @@ def test_evidence_browser_smoke_filters_search_and_pagination():
     assert not at.exception
     assert "small sample" in "\n".join(c.value for c in at.caption).lower()
 
+
+def test_method_and_quality_smoke():
+    at = AppTest.from_file(APP_PATH, default_timeout=30)
+    at.run()
+    at.sidebar.radio[0].set_value("Method and Quality").run()
+    assert not at.exception
+
+    successes = "\n".join(s.value for s in at.success)
+    assert "AI Gate Status: ON" in successes
+    assert "85.0%" in successes
+    assert "0.589" in successes
+    assert "0.469" in successes
+
+    captions = "\n".join(c.value for c in at.caption)
+    assert "161" in captions
+    assert "api drops" in captions.lower()
+
+
