@@ -8,10 +8,13 @@ from google.genai import types
 import streamlit as st
 
 from lib.ai_client import (
+    AI_TIMEOUT_MS,
     DAILY_AI_CAP,
     MODEL_CHAIN,
     SESSION_AI_CAP,
     DailyQuotaTracker,
+    ModelPreferenceCache,
+    _default_client_factory,
     run_ask_data,
     run_tryit_labelling,
 )
@@ -181,6 +184,7 @@ def test_timeout_triggers_model_chain_then_fallback_without_raw_error():
         tracker=tracker,
         client_factory=factory,
         api_key="test-key",
+        model_cache=ModelPreferenceCache(),
     )
     assert called == MODEL_CHAIN
     assert res["ok"] is False
@@ -204,6 +208,7 @@ def test_malformed_json_does_not_increment_caps():
         tracker=tracker,
         client_factory=factory,
         api_key="test-key",
+        model_cache=ModelPreferenceCache(),
     )
     assert res["ok"] is False
     assert res["mode"] == "malformed"
@@ -322,5 +327,77 @@ def test_model_chain_falls_back_and_logs_redacted_warning(caplog):
     assert "my-secret-api-key" not in caplog.text
     assert "gemini-2.5-flash-lite" in MODEL_CHAIN
     assert "gemini-2.5-flash" in MODEL_CHAIN
+
+
+def test_preferred_model_cache_retry_cap_and_info_log(caplog):
+    st.session_state["ai_call_count"] = 0
+    holdout_df = load_holdout()
+    tracker = DailyQuotaTracker(daily_cap=300)
+    pref_cache = ModelPreferenceCache()
+
+    client = _default_client_factory("dummy-key")
+    assert client._api_client._http_options.timeout == AI_TIMEOUT_MS
+    assert client._api_client._http_options.retry_options.attempts == 1
+
+    valid_json = json.dumps(
+        [
+            {
+                "id": "TRY01",
+                "category": "AC or appliance repair",
+                "repeat_signal": "Will use again or used again",
+                "main_reason": "Easy and convenient",
+                "service_outcome": "Good",
+                "issue_type": "None",
+                "alternative": "None",
+                "need_type": "Episodic and reactive",
+                "redo_or_warranty": False,
+                "relevant": True,
+                "evidence": "Will book again",
+            }
+        ]
+    )
+    calls = []
+    target_model = MODEL_CHAIN[2]
+
+    class _MockModels:
+        def generate_content(self, model, contents, config=None):
+            calls.append(model)
+            if model != target_model:
+                raise RuntimeError("404 unavailable")
+            return SimpleNamespace(text=valid_json)
+
+    class _MockClient:
+        def __init__(self):
+            self.models = _MockModels()
+
+    with caplog.at_level(logging.INFO, logger="lib.ai_client"):
+        res1 = run_tryit_labelling(
+            "Great service. Will book again.",
+            holdout_df,
+            tracker=tracker,
+            client_factory=lambda _: _MockClient(),
+            api_key="test-key",
+            model_cache=pref_cache,
+        )
+        first_call_count = len(calls)
+        res2 = run_tryit_labelling(
+            "Great service. Will book again.",
+            holdout_df,
+            tracker=tracker,
+            client_factory=lambda _: _MockClient(),
+            api_key="test-key",
+            model_cache=pref_cache,
+        )
+
+    assert res1["ok"] is True
+    assert res1["model_used"] == target_model
+    assert first_call_count == 3
+    assert res2["ok"] is True
+    assert res2["model_used"] == target_model
+    # Second call used preferred model immediately without re-failing earlier models
+    assert len(calls) == first_call_count + 1
+    assert calls[-1] == target_model
+    assert f"AI call succeeded with {target_model} in " in caplog.text
+
 
 

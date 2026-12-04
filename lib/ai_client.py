@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 import json
 import logging
 import threading
-from typing import Any, Callable, Dict, List, Optional
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence
 from google import genai
 from google.genai import types
 import pandas as pd
@@ -95,6 +96,36 @@ def get_daily_quota_tracker() -> DailyQuotaTracker:
     return DailyQuotaTracker(daily_cap=DAILY_AI_CAP)
 
 
+class ModelPreferenceCache:
+    """Thread-safe cache remembering the last working Gemini model."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._preferred: Optional[str] = None
+
+    def get_ordered_models(
+        self, base_chain: Sequence[str] = MODEL_CHAIN
+    ) -> List[str]:
+        with self._lock:
+            pref = self._preferred
+        if pref and pref in base_chain:
+            return [pref] + [m for m in base_chain if m != pref]
+        return list(base_chain)
+
+    def set_preferred(self, model_name: Optional[str]) -> None:
+        with self._lock:
+            self._preferred = model_name
+
+    def reset(self) -> None:
+        self.set_preferred(None)
+
+
+@st.cache_resource
+def get_model_preference_cache() -> ModelPreferenceCache:
+    """Return the process-wide cached ModelPreferenceCache."""
+    return ModelPreferenceCache()
+
+
 def get_gemini_api_key() -> Optional[str]:
     """Read GEMINI_API_KEY from st.secrets without raising on missing secrets."""
     try:
@@ -113,9 +144,17 @@ def _redact_secret(text: str, secret: str) -> str:
 
 
 def _default_client_factory(api_key: str) -> Any:
+    retry_opts_cls = getattr(types, "HttpRetryOptions", None)
+    if retry_opts_cls is not None:
+        http_options = types.HttpOptions(
+            timeout=AI_TIMEOUT_MS,
+            retry_options=retry_opts_cls(attempts=1),
+        )
+    else:
+        http_options = types.HttpOptions(timeout=AI_TIMEOUT_MS)
     return genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=AI_TIMEOUT_MS),
+        http_options=http_options,
     )
 
 
@@ -164,10 +203,11 @@ def _call_with_model_chain(
     parse_fn: Callable[[str], Any],
     tracker: DailyQuotaTracker,
     client_factory: Optional[Callable[[str], Any]] = None,
+    model_cache: Optional[ModelPreferenceCache] = None,
 ) -> Dict[str, Any]:
     """
-    Execute a Gemini call across MODEL_CHAIN with atomic daily reservation,
-    malformed-JSON protection (no quota consumed), and zero raw exceptions.
+    Execute a Gemini call across MODEL_CHAIN with preferred-model ordering,
+    atomic daily reservation, malformed-JSON protection, and zero raw exceptions.
     """
     reserved_day = tracker.reserve()
     if reserved_day is None:
@@ -199,7 +239,11 @@ def _call_with_model_chain(
             "model_used": None,
         }
 
-    for model_name in MODEL_CHAIN:
+    pref_cache = model_cache or get_model_preference_cache()
+    ordered_models = pref_cache.get_ordered_models(MODEL_CHAIN)
+
+    for model_name in ordered_models:
+        t0 = time.monotonic()
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -237,6 +281,9 @@ def _call_with_model_chain(
                 "model_used": model_name,
             }
 
+        elapsed = time.monotonic() - t0
+        pref_cache.set_preferred(model_name)
+        logger.info("AI call succeeded with %s in %.2fs", model_name, elapsed)
         st.session_state["ai_call_count"] = int(st.session_state.get("ai_call_count", 0)) + 1
         return {
             "ok": True,
@@ -293,6 +340,7 @@ def run_tryit_labelling(
     tracker: Optional[DailyQuotaTracker] = None,
     client_factory: Optional[Callable[[str], Any]] = None,
     api_key: Optional[str] = None,
+    model_cache: Optional[ModelPreferenceCache] = None,
 ) -> Dict[str, Any]:
     """Label a single user-pasted review via Gemini or return fallback status."""
     quota = tracker or get_daily_quota_tracker()
@@ -312,6 +360,7 @@ def run_tryit_labelling(
         parse_fn=parse_tryit_response,
         tracker=quota,
         client_factory=client_factory,
+        model_cache=model_cache,
     )
     if result["ok"]:
         quality = check_tryit_quality(review_text, result["data"])
@@ -351,6 +400,7 @@ def run_ask_data(
     tracker: Optional[DailyQuotaTracker] = None,
     client_factory: Optional[Callable[[str], Any]] = None,
     api_key: Optional[str] = None,
+    model_cache: Optional[ModelPreferenceCache] = None,
 ) -> Dict[str, Any]:
     """Answer a question using code-built STATS + <= 150 examples, stripping invalid citations."""
     quota = tracker or get_daily_quota_tracker()
@@ -382,5 +432,6 @@ def run_ask_data(
         parse_fn=_parse_answer,
         tracker=quota,
         client_factory=client_factory,
+        model_cache=model_cache,
     )
 
