@@ -12,8 +12,10 @@ from lib.compute import (
     compute_repeat_by_category,
     compute_repeat_by_star,
     compute_silent_non_returner_counts,
+    filter_evidence,
     format_count_badge,
     is_small_sample,
+    paginate_evidence,
 )
 from lib.data_loader import load_funnel_inputs, load_reviews
 
@@ -122,5 +124,48 @@ def test_compute_need_type_by_category():
         "Unclear",
     }
     assert (need_cat[need_cat["count"] < 30]["small_sample"]).all()
+
+
+def test_filter_evidence_six_filters_and_all_word_search():
+    reviews_df = load_reviews()
+    filtered = filter_evidence(
+        reviews_df,
+        category="AC or appliance repair",
+        star="1",
+        repeat_signal="Will not use again",
+        main_reason="Bad experience this time",
+        alternative="None",
+        redo_or_warranty="False",
+        search_query="ac gas",
+    )
+    assert len(filtered) > 0
+    assert (filtered["category"] == "AC or appliance repair").all()
+    assert (filtered["star"].astype(str) == "1").all()
+    assert (filtered["repeat_signal"] == "Will not use again").all()
+    assert (filtered["main_reason"] == "Bad experience this time").all()
+    assert (filtered["alternative"] == "None").all()
+    assert (filtered["redo_or_warranty"] == "False").all()
+    for text in filtered["text"]:
+        low = text.lower()
+        assert "ac" in low and "gas" in low
+
+
+def test_filter_evidence_exact_id_and_pagination():
+    reviews_df = load_reviews()
+    by_id = filter_evidence(reviews_df, search_query="u13005")
+    assert len(by_id) == 1
+    assert by_id.iloc[0]["evidence_id"] == "U13005"
+
+    page1 = paginate_evidence(reviews_df, page=1, page_size=25)
+    assert len(page1["page_df"]) == 25
+    assert page1["start_row"] == 1
+    assert page1["end_row"] == 25
+    assert page1["total_pages"] == 240
+
+    page2 = paginate_evidence(reviews_df, page=2, page_size=25)
+    assert len(page2["page_df"]) == 25
+    assert page2["start_row"] == 26
+    assert page2["end_row"] == 50
+
 
 

@@ -43,3 +43,33 @@ def test_categories_smoke():
 
     captions = "\n".join(c.value for c in at.caption)
     assert "n = 5,349" in captions
+
+
+def test_evidence_browser_smoke_filters_search_and_pagination():
+    at = AppTest.from_file(APP_PATH, default_timeout=30)
+    at.run()
+    at.sidebar.radio[0].set_value("Evidence Browser").run()
+    assert not at.exception
+
+    assert len(at.selectbox) == 6
+    assert len(at.text_input) == 1
+    assert "Showing 1–25 of 6,000 matching reviews" in "\n".join(c.value for c in at.caption)
+
+    # Next page
+    next_btn = [b for b in at.button if b.label == "Next"][0]
+    next_btn.click().run()
+    assert not at.exception
+    assert "Showing 26–50 of 6,000 matching reviews" in "\n".join(c.value for c in at.caption)
+
+    # All-word search resets to page 1 and highlights <mark>
+    at.text_input[0].set_value("ac gas").run()
+    assert not at.exception
+    assert "Page <strong>1</strong>" in "\n".join(m.value for m in at.markdown)
+    assert "<mark>" in "\n".join(m.value for m in at.markdown)
+
+    # Filter to small sample group
+    at.text_input[0].set_value("").run()
+    at.selectbox[4].set_value("Neighbour or family").run()
+    assert not at.exception
+    assert "small sample" in "\n".join(c.value for c in at.caption).lower()
+

@@ -30,6 +30,15 @@ def test_highlight_search_terms_escapes_query_and_text():
     assert "<mark>extra</mark>" in out
 
 
+def test_highlight_search_terms_does_not_corrupt_html_entities():
+    raw = '<script>alert("xss")</script> Technician was late'
+    out = highlight_search_terms(raw, "lt late")
+    assert "<script>" not in out
+    assert "&lt;script&gt;" in out
+    assert "&<mark>lt</mark>;" not in out
+    assert "<mark>late</mark>" in out
+
+
 def test_sanitize_export_drops_confidence():
     df = pd.DataFrame(
         [
@@ -40,6 +49,20 @@ def test_sanitize_export_drops_confidence():
     cleaned = sanitize_export(df)
     assert "confidence" not in [c.lower() for c in cleaned.columns]
     assert list(cleaned.columns) == ["evidence_id", "category"]
+
+
+def test_evidence_export_columns_omit_confidence_and_play_store_ids():
+    from lib.data_loader import load_reviews
+    from views.evidence import EXPORT_COLUMNS
+
+    df = load_reviews().head(5)
+    cleaned = sanitize_export(df[[c for c in EXPORT_COLUMNS if c in df.columns]].copy())
+    lower_cols = [c.lower() for c in cleaned.columns]
+    assert "evidence_id" in lower_cols
+    assert "confidence" not in lower_cols
+    assert "reviewid" not in lower_cols
+    assert "username" not in lower_cols
+    assert cleaned["evidence_id"].apply(is_valid_evidence_id).all()
 
 
 def test_strip_invalid_citations():

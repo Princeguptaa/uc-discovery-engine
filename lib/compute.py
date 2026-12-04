@@ -5,16 +5,19 @@ All counts and percentages are derived dynamically from the loaded dataframes
 and funnel_inputs.json—never hardcoded.
 """
 
+import re
 from typing import Any, Dict, List
 import pandas as pd
 
 from lib.constants import (
-    LAPSE_OR_SWITCH_SIGNALS,
+    EVIDENCE_PAGE_SIZE,
     EXPLICIT_REPEAT_SIGNALS,
+    LAPSE_OR_SWITCH_SIGNALS,
     RETURN_SIGNAL,
     SMALL_SAMPLE_THRESHOLD,
     UNCLEAR_REPEAT_SIGNAL,
 )
+from lib.privacy import is_valid_evidence_id
 
 
 def is_small_sample(n: int) -> bool:
@@ -298,5 +301,80 @@ def compute_silent_non_returner_counts(reviews_df: pd.DataFrame) -> Dict[str, in
         "switched": switched,
         "returning": returning,
         "unclear": unclear,
+    }
+
+
+def filter_evidence(
+    reviews_df: pd.DataFrame,
+    category: str = "All",
+    star: str = "All",
+    repeat_signal: str = "All",
+    main_reason: str = "All",
+    alternative: str = "All",
+    redo_or_warranty: str = "All",
+    search_query: str = "",
+) -> pd.DataFrame:
+    """
+    Filter reviews on the 6 categorical/star filters and case-insensitive all-word AND
+    search (or exact evidence_id Uxxxxx lookup).
+    """
+    df = reviews_df.copy()
+
+    filter_pairs = [
+        ("category", category),
+        ("repeat_signal", repeat_signal),
+        ("main_reason", main_reason),
+        ("alternative", alternative),
+        ("redo_or_warranty", redo_or_warranty),
+    ]
+    for col, val in filter_pairs:
+        if val is not None and str(val) != "All":
+            df = df[df[col].astype(str) == str(val)]
+
+    if star is not None and str(star) != "All":
+        df = df[df["star"].astype(str) == str(star)]
+
+    query = str(search_query or "").strip()
+    if query:
+        if is_valid_evidence_id(query.upper()):
+            df = df[df["evidence_id"].astype(str).str.upper() == query.upper()]
+        else:
+            tokens = [t for t in query.split() if t]
+            mask = pd.Series(True, index=df.index)
+            text_series = df["text"].astype(str)
+            for token in tokens:
+                mask &= text_series.str.contains(
+                    re.escape(token), case=False, na=False, regex=True
+                )
+            df = df[mask]
+
+    sort_cols = [c for c in ["date", "evidence_id"] if c in df.columns]
+    if sort_cols:
+        ascending = [False if c == "date" else True for c in sort_cols]
+        df = df.sort_values(sort_cols, ascending=ascending, na_position="last")
+
+    return df.reset_index(drop=True)
+
+
+def paginate_evidence(
+    df: pd.DataFrame,
+    page: int = 1,
+    page_size: int = EVIDENCE_PAGE_SIZE,
+) -> Dict[str, Any]:
+    """Slice a filtered reviews DataFrame to a 1-based page of size page_size (25)."""
+    total = int(len(df))
+    size = max(1, int(page_size))
+    total_pages = max(1, (total + size - 1) // size)
+    safe_page = min(max(1, int(page)), total_pages)
+    start_zero = (safe_page - 1) * size
+    end_zero = min(start_zero + size, total)
+
+    return {
+        "page_df": df.iloc[start_zero:end_zero].copy(),
+        "total": total,
+        "total_pages": total_pages,
+        "page": safe_page,
+        "start_row": start_zero + 1 if total > 0 else 0,
+        "end_row": end_zero,
     }
 

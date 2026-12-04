@@ -11,6 +11,19 @@ from lib.constants import EVIDENCE_ID_PATTERN
 
 _EVIDENCE_ID_RE = re.compile(EVIDENCE_ID_PATTERN)
 _EVIDENCE_ID_FINDER = re.compile(r"\bU\d{5}\b")
+_HTML_ENTITY_SPLIT_RE = re.compile(r"(&(?:[a-zA-Z]+|#\d+|#x[0-9a-fA-F]+);)")
+
+
+def _sub_outside_entities(escaped_text: str, pattern: re.Pattern) -> str:
+    """Apply <mark> substitution only outside escaped HTML entities."""
+    parts = _HTML_ENTITY_SPLIT_RE.split(escaped_text)
+    out = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            out.append(part)
+        else:
+            out.append(pattern.sub(lambda m: f"<mark>{m.group(0)}</mark>", part))
+    return "".join(out)
 
 
 def highlight_evidence(text: str, phrase: str) -> str:
@@ -26,7 +39,7 @@ def highlight_evidence(text: str, phrase: str) -> str:
     escaped_phrase = html.escape(clean_phrase)
     pattern = re.compile(re.escape(escaped_phrase), re.IGNORECASE)
     if pattern.search(escaped_text):
-        return pattern.sub(lambda m: f"<mark>{m.group(0)}</mark>", escaped_text)
+        return _sub_outside_entities(escaped_text, pattern)
     return escaped_text
 
 
@@ -52,7 +65,7 @@ def highlight_search_terms(
     sorted_words = sorted(words, key=len, reverse=True)
     escaped_words = [re.escape(html.escape(w)) for w in sorted_words]
     pattern = re.compile("|".join(escaped_words), re.IGNORECASE)
-    return pattern.sub(lambda m: f"<mark>{m.group(0)}</mark>", escaped_text)
+    return _sub_outside_entities(escaped_text, pattern)
 
 
 def sanitize_export(df: pd.DataFrame) -> pd.DataFrame:
