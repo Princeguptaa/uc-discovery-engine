@@ -5,6 +5,7 @@ thread-safe lock, 4-model fallback chain, 15s timeout, and clean saved fallbacks
 
 from datetime import datetime, timezone
 import json
+import logging
 import threading
 from typing import Any, Callable, Dict, List, Optional
 from google import genai
@@ -21,13 +22,18 @@ from lib.labeller import (
 from lib.privacy import strip_invalid_citations
 from lib.quality import evaluate_ai_gate
 
+logger = logging.getLogger(__name__)
+
 SESSION_AI_CAP = 10
 DAILY_AI_CAP = 300
 AI_TIMEOUT_MS = 15_000
 MODEL_CHAIN = [
+    "gemini-3.1-flash-lite-preview",
     "gemini-3.1-flash-lite",
     "gemini-3.5-flash-lite",
     "gemini-3-flash-preview",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
     "gemini-flash-latest",
 ]
 
@@ -93,10 +99,17 @@ def get_gemini_api_key() -> Optional[str]:
     """Read GEMINI_API_KEY from st.secrets without raising on missing secrets."""
     try:
         key = st.secrets["GEMINI_API_KEY"]
-        key_str = str(key or "").strip()
+        key_str = str(key or "").strip().strip('"').strip("'")
         return key_str or None
     except Exception:
         return None
+
+
+def _redact_secret(text: str, secret: str) -> str:
+    clean = str(text or "")
+    if secret:
+        clean = clean.replace(secret, "[REDACTED]")
+    return clean[:300]
 
 
 def _default_client_factory(api_key: str) -> Any:
@@ -147,7 +160,7 @@ def get_ai_status(
 def _call_with_model_chain(
     api_key: str,
     contents: str,
-    config: Dict[str, Any],
+    config: Any,
     parse_fn: Callable[[str], Any],
     tracker: DailyQuotaTracker,
     client_factory: Optional[Callable[[str], Any]] = None,
@@ -170,7 +183,12 @@ def _call_with_model_chain(
     factory = client_factory or _default_client_factory
     try:
         client = factory(api_key)
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "Gemini client initialization failed (%s): %s",
+            type(exc).__name__,
+            _redact_secret(str(exc), api_key),
+        )
         tracker.release(reserved_day)
         return {
             "ok": False,
@@ -189,12 +207,23 @@ def _call_with_model_chain(
                 config=config,
             )
             raw_text = str(getattr(response, "text", "") or "")
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Gemini model %s failed (%s): %s",
+                model_name,
+                type(exc).__name__,
+                _redact_secret(str(exc), api_key),
+            )
             continue
 
         try:
             parsed = parse_fn(raw_text)
-        except (json.JSONDecodeError, ValueError, TypeError):
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            logger.warning(
+                "Gemini model %s returned malformed response (%s)",
+                model_name,
+                type(exc).__name__,
+            )
             tracker.release(reserved_day)
             return {
                 "ok": False,
@@ -276,7 +305,10 @@ def run_tryit_labelling(
     result = _call_with_model_chain(
         api_key=str(key),
         contents=contents,
-        config={"response_mime_type": "application/json", "temperature": 0},
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            temperature=0,
+        ),
         parse_fn=parse_tryit_response,
         tracker=quota,
         client_factory=client_factory,
@@ -346,7 +378,7 @@ def run_ask_data(
     return _call_with_model_chain(
         api_key=str(key),
         contents=contents,
-        config={"temperature": 0.1},
+        config=types.GenerateContentConfig(temperature=0.1),
         parse_fn=_parse_answer,
         tracker=quota,
         client_factory=client_factory,

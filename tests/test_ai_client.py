@@ -2,7 +2,9 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import logging
 from types import SimpleNamespace
+from google.genai import types
 import streamlit as st
 
 from lib.ai_client import (
@@ -266,4 +268,59 @@ def test_fallback_examples_reference_real_ids():
     ask_fb = get_ask_fallback_qa(reviews_df)
     for item in ask_fb["all_examples"]:
         assert all(eid in valid_ids for eid in item["cited_ids"])
+
+
+def test_model_chain_falls_back_and_logs_redacted_warning(caplog):
+    st.session_state["ai_call_count"] = 0
+    holdout_df = load_holdout()
+    tracker = DailyQuotaTracker(daily_cap=300)
+
+    valid_json = json.dumps(
+        [
+            {
+                "id": "TRY01",
+                "category": "AC or appliance repair",
+                "repeat_signal": "Will use again or used again",
+                "main_reason": "Easy and convenient",
+                "service_outcome": "Good",
+                "issue_type": "None",
+                "alternative": "None",
+                "need_type": "Episodic and reactive",
+                "redo_or_warranty": False,
+                "relevant": True,
+                "evidence": "Will book again",
+            }
+        ]
+    )
+    configs_seen = []
+
+    class _MockModels:
+        def generate_content(self, model, contents, config=None):
+            configs_seen.append(config)
+            if model == MODEL_CHAIN[0]:
+                raise RuntimeError("404 model not found key=my-secret-api-key")
+            return SimpleNamespace(text=valid_json)
+
+    class _MockClient:
+        def __init__(self):
+            self.models = _MockModels()
+
+    with caplog.at_level(logging.WARNING, logger="lib.ai_client"):
+        res = run_tryit_labelling(
+            "Great service. Will book again.",
+            holdout_df,
+            tracker=tracker,
+            client_factory=lambda _: _MockClient(),
+            api_key="my-secret-api-key",
+        )
+
+    assert res["ok"] is True
+    assert res["model_used"] == MODEL_CHAIN[1]
+    assert isinstance(configs_seen[0], types.GenerateContentConfig)
+    assert "404 model not found" in caplog.text
+    assert "[REDACTED]" in caplog.text
+    assert "my-secret-api-key" not in caplog.text
+    assert "gemini-2.5-flash-lite" in MODEL_CHAIN
+    assert "gemini-2.5-flash" in MODEL_CHAIN
+
 

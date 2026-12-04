@@ -102,6 +102,9 @@ def test_tryit_and_ask_fallback_smoke():
     assert "do not enter personal or account details" in warnings.lower()
     assert len(at.text_area) == 1
     assert at.text_area[0].max_chars == 500
+    at.text_area[0].set_value("Great AC service. Will book again.").run()
+    at.button[0].click().run()
+    assert not at.exception
 
     # Ask the Data page
     at.sidebar.radio[0].set_value("Ask the Data").run()
