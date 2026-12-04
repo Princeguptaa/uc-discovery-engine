@@ -149,31 +149,131 @@ def compute_bias_star_composition(reviews_df: pd.DataFrame) -> pd.DataFrame:
     return grouped.sort_values(["star", "sample_group"]).reset_index(drop=True)
 
 
+def _crosstab_relevant(
+    reviews_df: pd.DataFrame,
+    group_col: str,
+    breakdown_col: str,
+    total_col: str,
+    sort_by_group_total: bool = False,
+) -> pd.DataFrame:
+    """Cross-tabulate breakdown_col within group_col on relevant == 'True' rows."""
+    relevant_df = get_relevant_df(reviews_df)
+    filtered = relevant_df[
+        (relevant_df[group_col] != "") & (relevant_df[breakdown_col] != "")
+    ].copy()
+
+    grouped = (
+        filtered.groupby([group_col, breakdown_col], as_index=False)
+        .size()
+        .rename(columns={"size": "count"})
+    )
+    totals = (
+        filtered.groupby(group_col, as_index=False)
+        .size()
+        .rename(columns={"size": total_col})
+    )
+    merged = grouped.merge(totals, on=group_col, how="left")
+    merged["share_pct"] = (merged["count"] / merged[total_col] * 100).round(1)
+    merged["small_sample"] = merged["count"].apply(is_small_sample)
+
+    if sort_by_group_total:
+        return merged.sort_values(
+            [total_col, group_col, "count"], ascending=[False, True, False]
+        ).reset_index(drop=True)
+    return merged.sort_values([group_col, "count"], ascending=[True, False]).reset_index(
+        drop=True
+    )
+
+
+def _count_relevant_column(reviews_df: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Count non-empty values of a column among relevant == 'True' reviews."""
+    relevant_df = get_relevant_df(reviews_df)
+    filtered = relevant_df[relevant_df[column] != ""].copy()
+    total = int(len(filtered))
+
+    counts = (
+        filtered.groupby(column, as_index=False)
+        .size()
+        .rename(columns={"size": "count"})
+        .sort_values(["count", column], ascending=[False, True])
+        .reset_index(drop=True)
+    )
+    counts["total"] = total
+    counts["share_pct"] = (
+        (counts["count"] / total * 100).round(1) if total > 0 else 0.0
+    )
+    counts["small_sample"] = counts["count"].apply(is_small_sample)
+    return counts
+
+
 def compute_bias_by_star(reviews_df: pd.DataFrame, column: str) -> pd.DataFrame:
     """
     Cross-tabulate a categorical label column by star rating (1-5) on relevant reviews.
     Includes count, star_total, share_pct, and small_sample (count < 30).
     """
-    relevant_df = get_relevant_df(reviews_df)
-    relevant_df = relevant_df[relevant_df[column] != ""].copy()
-
-    grouped = (
-        relevant_df.groupby(["star", column], as_index=False)
-        .size()
-        .rename(columns={"size": "count"})
-    )
-    star_totals = (
-        relevant_df.groupby("star", as_index=False)
-        .size()
-        .rename(columns={"size": "star_total"})
-    )
-    merged = grouped.merge(star_totals, on="star", how="left")
+    merged = _crosstab_relevant(reviews_df, "star", column, "star_total")
     merged["star"] = merged["star"].astype(int)
-    merged["share_pct"] = (merged["count"] / merged["star_total"] * 100).round(1)
-    merged["small_sample"] = merged["count"].apply(is_small_sample)
     return merged.sort_values(["star", "count"], ascending=[True, False]).reset_index(
         drop=True
     )
+
+
+def compute_repeat_by_star(reviews_df: pd.DataFrame) -> pd.DataFrame:
+    """Cross-tabulate repeat_signal by star rating (1-5) on relevant reviews."""
+    return compute_bias_by_star(reviews_df, "repeat_signal")
+
+
+def compute_repeat_by_category(reviews_df: pd.DataFrame) -> pd.DataFrame:
+    """Cross-tabulate repeat_signal by category on relevant reviews."""
+    return _crosstab_relevant(
+        reviews_df,
+        "category",
+        "repeat_signal",
+        "category_total",
+        sort_by_group_total=True,
+    )
+
+
+def compute_need_type_by_category(reviews_df: pd.DataFrame) -> pd.DataFrame:
+    """Cross-tabulate need_type by category on relevant reviews."""
+    return _crosstab_relevant(
+        reviews_df,
+        "category",
+        "need_type",
+        "category_total",
+        sort_by_group_total=True,
+    )
+
+
+def _map_repeat_group(signal: str) -> str:
+    if signal in LAPSE_OR_SWITCH_SIGNALS:
+        return "Lapsing or switching"
+    if signal == RETURN_SIGNAL:
+        return "Returning"
+    return "Unclear / single-visit only"
+
+
+def compute_main_reasons(reviews_df: pd.DataFrame) -> pd.DataFrame:
+    """Compute overall main_reason counts across relevant reviews."""
+    return _count_relevant_column(reviews_df, "main_reason")
+
+
+def compute_main_reasons_by_repeat(reviews_df: pd.DataFrame) -> pd.DataFrame:
+    """Compute main_reason counts split by repeat_signal group on relevant reviews."""
+    relevant_df = get_relevant_df(reviews_df).copy()
+    relevant_df["repeat_group"] = relevant_df["repeat_signal"].apply(_map_repeat_group)
+    return _crosstab_relevant(
+        relevant_df,
+        "repeat_group",
+        "main_reason",
+        "group_total",
+        sort_by_group_total=False,
+    )
+
+
+def compute_alternatives(reviews_df: pd.DataFrame) -> pd.DataFrame:
+    """Compute alternative provider counts across relevant reviews."""
+    return _count_relevant_column(reviews_df, "alternative")
 
 
 def compute_silent_non_returner_counts(reviews_df: pd.DataFrame) -> Dict[str, int]:

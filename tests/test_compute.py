@@ -1,10 +1,16 @@
 """Unit tests for lib/compute.py Phase 1 functions."""
 
 from lib.compute import (
+    compute_alternatives,
     compute_bias_by_star,
     compute_bias_star_composition,
     compute_funnel,
+    compute_main_reasons,
+    compute_main_reasons_by_repeat,
+    compute_need_type_by_category,
     compute_overview_headlines,
+    compute_repeat_by_category,
+    compute_repeat_by_star,
     compute_silent_non_returner_counts,
     format_count_badge,
     is_small_sample,
@@ -68,4 +74,53 @@ def test_compute_silent_non_returner_counts():
     assert s["relevant_total"] == 5349
     assert s["lapse_or_switch"] == s["will_not_use_again"] + s["switched"]
     assert s["lapse_or_switch"] + s["returning"] + s["unclear"] == s["relevant_total"]
+
+
+def test_compute_repeat_by_category_and_star():
+    reviews_df = load_reviews()
+    by_cat = compute_repeat_by_category(reviews_df)
+    by_star = compute_repeat_by_star(reviews_df)
+
+    assert by_cat["count"].sum() == 5349
+    assert by_star["count"].sum() == 5349
+    assert (by_cat[by_cat["count"] < 30]["small_sample"]).all()
+    assert not (by_cat[by_cat["count"] >= 30]["small_sample"]).any()
+    assert (by_star[by_star["count"] < 30]["small_sample"]).all()
+
+
+def test_compute_main_reasons_and_by_repeat():
+    reviews_df = load_reviews()
+    reasons = compute_main_reasons(reviews_df)
+    reasons_rep = compute_main_reasons_by_repeat(reviews_df)
+
+    assert reasons["count"].sum() == 5349
+    assert reasons_rep["count"].sum() == 5349
+    small_reasons = reasons[reasons["count"] < 30]
+    assert not small_reasons.empty
+    assert (small_reasons["small_sample"]).all()
+
+
+def test_compute_alternatives_marks_neighbour_small_sample():
+    reviews_df = load_reviews()
+    alts = compute_alternatives(reviews_df)
+
+    assert alts["count"].sum() == 5349
+    neighbour = alts[alts["alternative"] == "Neighbour or family"]
+    assert len(neighbour) == 1
+    assert int(neighbour.iloc[0]["count"]) < 30
+    assert bool(neighbour.iloc[0]["small_sample"]) is True
+
+
+def test_compute_need_type_by_category():
+    reviews_df = load_reviews()
+    need_cat = compute_need_type_by_category(reviews_df)
+
+    assert need_cat["count"].sum() == 5349
+    assert set(need_cat["need_type"].unique()) == {
+        "Recurring and planned",
+        "Episodic and reactive",
+        "Unclear",
+    }
+    assert (need_cat[need_cat["count"] < 30]["small_sample"]).all()
+
 
