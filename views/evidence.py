@@ -72,7 +72,8 @@ def _format_card_html(row, search_query: str) -> str:
 
     return (
         "<div style='border: 1px solid #CBD5E1; border-radius: 8px; padding: 12px 14px; "
-        "margin-bottom: 12px; background-color: #FFFFFF; font-size: 14px; line-height: 1.5;'>"
+        "margin-bottom: 12px; background-color: #FFFFFF; font-size: 14px; line-height: 1.5; "
+        "word-break: break-word; overflow-wrap: anywhere;'>"
         f"<div style='display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; "
         f"margin-bottom: 6px; font-weight: 600; color: {PALETTE['blue']};'>"
         f"<span>{eid} &bull; {star_val}&#9733; &bull; {date_str}</span>"

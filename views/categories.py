@@ -3,6 +3,7 @@
 import plotly.express as px
 import streamlit as st
 
+from lib.charts import apply_mobile_chart_layout, wrap_axis_label
 from lib.compute import (
     compute_need_type_by_category,
     compute_repeat_by_category,
@@ -20,22 +21,24 @@ def _render_category_breakdown(
     breakdown_label: str,
 ) -> None:
     """Render a colour-blind-safe horizontal stacked bar chart and table with n and small-sample badges."""
+    plot_df = df.copy()
+    plot_df["category_wrapped"] = plot_df["category"].apply(lambda s: wrap_axis_label(s, width=20))
     cat_order = (
-        df[["category", "category_total"]]
+        plot_df[["category_wrapped", "category_total"]]
         .drop_duplicates()
-        .sort_values("category_total", ascending=True)["category"]
+        .sort_values("category_total", ascending=True)["category_wrapped"]
         .tolist()
     )
     fig = px.bar(
-        df,
+        plot_df,
         x="count",
-        y="category",
+        y="category_wrapped",
         color=breakdown_col,
         orientation="h",
         barmode="stack",
         color_discrete_map=color_map,
         custom_data=["share_pct", "category_total", "small_sample"],
-        labels={"category": "", "count": "Relevant Reviews (n)", breakdown_col: ""},
+        labels={"category_wrapped": "", "count": "Relevant Reviews (n)", breakdown_col: ""},
     )
     fig.update_traces(
         hovertemplate=(
@@ -43,12 +46,9 @@ def _render_category_breakdown(
             "n = %{x:,} (%{customdata[0]:.1f}% of %{customdata[1]:,})<extra></extra>"
         )
     )
+    apply_mobile_chart_layout(fig, height=410, has_legend=True)
     fig.update_layout(
-        yaxis={"categoryorder": "array", "categoryarray": cat_order},
-        height=360,
-        margin={"l": 10, "r": 15, "t": 15, "b": 60},
-        font={"size": 14},
-        legend={"orientation": "h", "y": -0.25},
+        yaxis={"categoryorder": "array", "categoryarray": cat_order, "automargin": True, "tickfont": {"size": 14}},
     )
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 

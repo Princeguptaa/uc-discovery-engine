@@ -3,6 +3,7 @@
 import plotly.express as px
 import streamlit as st
 
+from lib.charts import apply_mobile_chart_layout, wrap_axis_label
 from lib.compute import (
     compute_alternatives,
     compute_main_reasons,
@@ -18,22 +19,24 @@ from lib.data_loader import load_golden, load_holdout, load_reviews
 
 def _make_stacked_category_chart(df, y_col: str, color_col: str, color_map: dict, title_x: str):
     """Build a horizontal stacked bar chart ordered by category total descending."""
+    plot_df = df.copy()
+    plot_df["y_wrapped"] = plot_df[y_col].apply(lambda s: wrap_axis_label(s, width=20))
     cat_order = (
-        df[[y_col, "category_total"]]
+        plot_df[["y_wrapped", "category_total"]]
         .drop_duplicates()
-        .sort_values("category_total", ascending=True)[y_col]
+        .sort_values("category_total", ascending=True)["y_wrapped"]
         .tolist()
     )
     fig = px.bar(
-        df,
+        plot_df,
         x="count",
-        y=y_col,
+        y="y_wrapped",
         color=color_col,
         orientation="h",
         barmode="stack",
         color_discrete_map=color_map,
         custom_data=["share_pct", "category_total", "small_sample"],
-        labels={y_col: "", "count": title_x, color_col: ""},
+        labels={"y_wrapped": "", "count": title_x, color_col: ""},
     )
     fig.update_traces(
         hovertemplate=(
@@ -41,12 +44,9 @@ def _make_stacked_category_chart(df, y_col: str, color_col: str, color_map: dict
             "n = %{x:,} (%{customdata[0]:.1f}% of %{customdata[1]:,})<extra></extra>"
         )
     )
+    apply_mobile_chart_layout(fig, height=410, has_legend=True)
     fig.update_layout(
-        yaxis={"categoryorder": "array", "categoryarray": cat_order},
-        height=360,
-        margin={"l": 10, "r": 15, "t": 15, "b": 60},
-        font={"size": 14},
-        legend={"orientation": "h", "y": -0.25},
+        yaxis={"categoryorder": "array", "categoryarray": cat_order, "automargin": True, "tickfont": {"size": 14}},
     )
     return fig
 
@@ -119,13 +119,7 @@ def render_return_vs_lapse() -> None:
             "repeat_signal": "",
         },
     )
-    fig_star.update_layout(
-        xaxis={"dtick": 1},
-        height=340,
-        margin={"l": 10, "r": 10, "t": 15, "b": 60},
-        font={"size": 14},
-        legend={"orientation": "h", "y": -0.25},
-    )
+    apply_mobile_chart_layout(fig_star, height=380, has_legend=True, x_dtick=1)
     st.plotly_chart(fig_star, width="stretch", config={"displayModeBar": False})
 
     star_display = repeat_by_star.copy()
@@ -166,24 +160,20 @@ def render_return_vs_lapse() -> None:
     )
 
     reasons_plot = reasons_df.sort_values("count", ascending=True).copy()
+    reasons_plot["y_wrapped"] = reasons_plot["main_reason"].apply(lambda s: wrap_axis_label(s, width=20))
     reasons_plot["badge"] = reasons_plot["count"].apply(format_count_badge)
     max_reason_n = int(reasons_plot["count"].max()) if len(reasons_plot) > 0 else 1
     fig_reasons = px.bar(
         reasons_plot,
         x="count",
-        y="main_reason",
+        y="y_wrapped",
         orientation="h",
         text="badge",
         color_discrete_sequence=[PALETTE["blue"]],
-        labels={"main_reason": "", "count": "Relevant Reviews (n)"},
+        labels={"y_wrapped": "", "count": "Relevant Reviews (n)"},
     )
     fig_reasons.update_traces(textposition="outside", cliponaxis=False)
-    fig_reasons.update_layout(
-        xaxis={"range": [0, max_reason_n * 1.38]},
-        height=340,
-        margin={"l": 10, "r": 25, "t": 15, "b": 30},
-        font={"size": 14},
-    )
+    apply_mobile_chart_layout(fig_reasons, height=360, has_legend=False, x_range=[0, max_reason_n * 1.45])
     st.plotly_chart(fig_reasons, width="stretch", config={"displayModeBar": False})
 
     st.markdown("#### Main reason by repeat group")
@@ -218,12 +208,13 @@ def render_return_vs_lapse() -> None:
             st.caption(format_count_badge(alt_n))
 
     alt_plot = alt_df.sort_values("count", ascending=True).copy()
+    alt_plot["y_wrapped"] = alt_plot["alternative"].apply(lambda s: wrap_axis_label(s, width=18))
     alt_plot["badge"] = alt_plot["count"].apply(format_count_badge)
     max_alt_n = int(alt_plot["count"].max()) if len(alt_plot) > 0 else 1
     fig_alt = px.bar(
         alt_plot,
         x="count",
-        y="alternative",
+        y="y_wrapped",
         orientation="h",
         text="badge",
         color="alternative",
@@ -233,16 +224,10 @@ def render_return_vs_lapse() -> None:
             "Other app": PALETTE["purple"],
             "Neighbour or family": PALETTE["sky"],
         },
-        labels={"alternative": "", "count": "Relevant Reviews (n)"},
+        labels={"y_wrapped": "", "count": "Relevant Reviews (n)"},
     )
     fig_alt.update_traces(textposition="outside", cliponaxis=False)
-    fig_alt.update_layout(
-        showlegend=False,
-        xaxis={"range": [0, max_alt_n * 1.38]},
-        height=280,
-        margin={"l": 10, "r": 25, "t": 15, "b": 30},
-        font={"size": 14},
-    )
+    apply_mobile_chart_layout(fig_alt, height=300, has_legend=False, x_range=[0, max_alt_n * 1.45])
     st.plotly_chart(fig_alt, width="stretch", config={"displayModeBar": False})
 
     alt_display = alt_df.copy()

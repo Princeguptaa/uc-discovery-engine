@@ -22,7 +22,8 @@ def _render_label_result(review_text: str, labels: dict, quality: dict | None = 
     highlighted = highlight_evidence(review_text, labels.get("evidence", ""))
     st.markdown(
         "<div style='border: 1px solid #CBD5E1; border-radius: 8px; padding: 12px 14px; "
-        "background: #FFFFFF; font-size: 14px; line-height: 1.5; margin-bottom: 12px;'>"
+        "background: #FFFFFF; font-size: 14px; line-height: 1.5; margin-bottom: 12px; "
+        "word-break: break-word; overflow-wrap: anywhere;'>"
         f"<strong>Highlighted evidence:</strong><br>{highlighted}"
         "</div>",
         unsafe_allow_html=True,

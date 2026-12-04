@@ -4,6 +4,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from lib.charts import apply_mobile_chart_layout, wrap_axis_label
 from lib.compute import format_count_badge
 from lib.constants import PALETTE
 from lib.data_loader import (
@@ -147,11 +148,12 @@ def render_method() -> None:
     ai_cls_df = pd.DataFrame(holdout["ai_per_class"]).assign(Method="AI (Prompt C)")
     kw_cls_df = pd.DataFrame(holdout["kw_per_class"]).assign(Method="Keyword baseline")
     f1_compare = pd.concat([ai_cls_df, kw_cls_df], ignore_index=True)
+    f1_compare["class_wrapped"] = f1_compare["class"].apply(lambda s: wrap_axis_label(s, width=20))
 
     fig_f1 = px.bar(
         f1_compare,
         x="f1",
-        y="class",
+        y="class_wrapped",
         color="Method",
         barmode="group",
         orientation="h",
@@ -159,15 +161,9 @@ def render_method() -> None:
             "AI (Prompt C)": PALETTE["blue"],
             "Keyword baseline": PALETTE["orange"],
         },
-        labels={"f1": "Class F1 Score", "class": "", "Method": ""},
+        labels={"f1": "Class F1 Score", "class_wrapped": "", "Method": ""},
     )
-    fig_f1.update_layout(
-        xaxis={"range": [0, 1.05]},
-        height=320,
-        margin={"l": 10, "r": 15, "t": 15, "b": 45},
-        font={"size": 14},
-        legend={"orientation": "h", "y": -0.25},
-    )
+    apply_mobile_chart_layout(fig_f1, height=360, has_legend=True, x_range=[0, 1.05])
     st.plotly_chart(fig_f1, width="stretch", config={"displayModeBar": False})
 
     merged_cls = ai_cls_df[

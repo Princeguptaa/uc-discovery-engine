@@ -28,23 +28,52 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    html, body, p, span, label, input, select, textarea, li, td, th, .stCaption, small {
+    html, body, [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li,
+    [data-testid="stWidgetLabel"] p,
+    label, input, select, textarea, td, th, .stCaption, small {
         font-size: 14px !important;
     }
+    h1 { font-size: 1.75rem !important; }
+    h2 { font-size: 1.35rem !important; }
+    h3 { font-size: 1.15rem !important; }
+    h4 { font-size: 1.05rem !important; }
     .stCaption {
         color: #475569 !important;
+    }
+    mark {
+        background-color: #FEF08A;
+        color: #1E293B;
+        padding: 0 2px;
+        border-radius: 2px;
+    }
+    .stButton > button, .stDownloadButton > button {
+        font-size: 14px !important;
+        white-space: normal !important;
+        height: auto !important;
+        min-height: 38px !important;
+        line-height: 1.35 !important;
+    }
+    [data-testid="stDataFrame"] {
+        max-width: 100%;
+        overflow-x: auto;
     }
     @media (max-width: 480px) {
         .block-container {
             padding-left: 0.75rem !important;
             padding-right: 0.75rem !important;
             padding-top: 1.25rem !important;
+            max-width: 100vw !important;
+            overflow-x: hidden !important;
         }
         [data-testid="stMetricValue"] {
-            font-size: 1.35rem !important;
+            font-size: 1.25rem !important;
+            white-space: normal !important;
+            overflow-wrap: anywhere !important;
         }
         [data-testid="stMetricLabel"] {
             font-size: 14px !important;
+            white-space: normal !important;
         }
     }
     </style>
@@ -85,4 +114,3 @@ st.markdown(
     f"</div>",
     unsafe_allow_html=True,
 )
-

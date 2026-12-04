@@ -4,6 +4,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from lib.charts import apply_mobile_chart_layout, wrap_axis_label
 from lib.compute import (
     compute_bias_by_star,
     compute_bias_star_composition,
@@ -49,15 +50,9 @@ def render_bias() -> None:
             "Keyword-flagged": PALETTE["vermilion"],
             "Unflagged (stratified by star)": PALETTE["blue"],
         },
-        labels={"star": "Play Store Star Rating", "count": "Reviews (n)", "sample_group": "Sample Group"},
+        labels={"star": "Play Store Star Rating", "count": "Reviews (n)", "sample_group": ""},
     )
-    fig_comp.update_layout(
-        xaxis={"dtick": 1},
-        height=320,
-        margin={"l": 10, "r": 10, "t": 20, "b": 40},
-        font={"size": 14},
-        legend={"orientation": "h", "y": -0.25},
-    )
+    apply_mobile_chart_layout(fig_comp, height=340, has_legend=True, x_dtick=1)
     st.plotly_chart(fig_comp, width="stretch", config={"displayModeBar": False})
     st.caption(
         f"Total labelled sample: {format_count_badge(len(reviews_df))}. "
@@ -73,15 +68,9 @@ def render_bias() -> None:
         barmode="stack",
         color_discrete_map=REPEAT_SIGNAL_COLORS,
         custom_data=["share_pct", "star_total", "small_sample"],
-        labels={"star": "Play Store Star Rating", "count": "Reviews (n)", "repeat_signal": "Repeat Signal"},
+        labels={"star": "Play Store Star Rating", "count": "Reviews (n)", "repeat_signal": ""},
     )
-    fig_rep.update_layout(
-        xaxis={"dtick": 1},
-        height=340,
-        margin={"l": 10, "r": 10, "t": 20, "b": 50},
-        font={"size": 14},
-        legend={"orientation": "h", "y": -0.28},
-    )
+    apply_mobile_chart_layout(fig_rep, height=380, has_legend=True, x_dtick=1)
     st.plotly_chart(fig_rep, width="stretch", config={"displayModeBar": False})
 
     rep_display = repeat_by_star.copy()
@@ -108,16 +97,26 @@ def render_bias() -> None:
         color="service_outcome",
         barmode="stack",
         color_discrete_map=OUTCOME_COLORS,
-        labels={"star": "Play Store Star Rating", "count": "Reviews (n)", "service_outcome": "Service Outcome"},
+        labels={"star": "Play Store Star Rating", "count": "Reviews (n)", "service_outcome": ""},
     )
-    fig_out.update_layout(
-        xaxis={"dtick": 1},
-        height=320,
-        margin={"l": 10, "r": 10, "t": 20, "b": 40},
-        font={"size": 14},
-        legend={"orientation": "h", "y": -0.25},
-    )
+    apply_mobile_chart_layout(fig_out, height=350, has_legend=True, x_dtick=1)
     st.plotly_chart(fig_out, width="stretch", config={"displayModeBar": False})
+
+    out_display = outcome_by_star.copy()
+    out_display["sample_flag"] = out_display["count"].apply(format_count_badge)
+    st.dataframe(
+        out_display[["star", "service_outcome", "count", "share_pct", "sample_flag"]].rename(
+            columns={
+                "star": "Star",
+                "service_outcome": "Service Outcome",
+                "count": "n",
+                "share_pct": "Share within Star (%)",
+                "sample_flag": "Sample Size Check",
+            }
+        ),
+        width="stretch",
+        hide_index=True,
+    )
 
     st.markdown("---")
 
@@ -182,9 +181,11 @@ def render_bias() -> None:
             },
         ]
     )
+    silent_df["Group_wrapped"] = silent_df["Group"].apply(lambda g: wrap_axis_label(g, width=16))
+    max_silent = int(silent_df["n"].max()) if len(silent_df) > 0 else 1
     fig_silent = px.bar(
         silent_df,
-        x="Group",
+        x="Group_wrapped",
         y="n",
         color="Group",
         text=silent_df["n"].apply(lambda x: f"n = {x:,}"),
@@ -194,14 +195,8 @@ def render_bias() -> None:
             "Unclear / single-visit only": PALETTE["slate"],
         },
     )
-    fig_silent.update_layout(
-        showlegend=False,
-        xaxis_title="",
-        yaxis_title="Relevant Reviews (n)",
-        height=300,
-        margin={"l": 10, "r": 10, "t": 20, "b": 30},
-        font={"size": 14},
-    )
+    apply_mobile_chart_layout(fig_silent, height=320, has_legend=False, y_range=[0, max_silent * 1.18])
+    fig_silent.update_layout(xaxis_title="", yaxis_title="Relevant Reviews (n)")
     fig_silent.update_traces(textposition="outside", cliponaxis=False)
     st.plotly_chart(fig_silent, width="stretch", config={"displayModeBar": False})
     st.caption(

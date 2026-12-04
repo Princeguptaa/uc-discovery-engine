@@ -4,6 +4,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from lib.charts import apply_mobile_chart_layout, wrap_axis_label
 from lib.compute import (
     compute_funnel,
     compute_overview_headlines,
@@ -45,21 +46,26 @@ def render_overview() -> None:
             st.caption(f"{format_count_badge(step['count'])} — {step['note']}")
 
     funnel_df = pd.DataFrame(funnel_steps)
+    funnel_df["step_wrapped"] = funnel_df["step"].apply(lambda s: wrap_axis_label(s, width=18))
+    max_funnel = int(funnel_df["count"].max()) if len(funnel_df) > 0 else 1
     fig = px.bar(
         funnel_df,
         x="count",
-        y="step",
+        y="step_wrapped",
         orientation="h",
         text=funnel_df["count"].apply(lambda x: f"n = {x:,}"),
         color_discrete_sequence=[PALETTE["blue"]],
     )
+    apply_mobile_chart_layout(fig, height=280, has_legend=False, x_range=[0, max_funnel * 1.35])
     fig.update_layout(
-        yaxis={"categoryorder": "array", "categoryarray": list(reversed(funnel_df["step"].tolist()))},
+        yaxis={
+            "categoryorder": "array",
+            "categoryarray": list(reversed(funnel_df["step_wrapped"].tolist())),
+            "automargin": True,
+            "tickfont": {"size": 14},
+        },
         xaxis_title="Reviews (n)",
         yaxis_title="",
-        height=280,
-        margin={"l": 10, "r": 20, "t": 10, "b": 30},
-        font={"size": 14},
     )
     fig.update_traces(textposition="outside", cliponaxis=False)
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
